@@ -1,0 +1,771 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark light">
+  <title>ReconLens — Passive Attack Surface &amp; Risk Intelligence</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2338bdf8' stroke-width='2'%3E%3Crect width='22' height='22' x='1' y='1' rx='5' fill='%230f1623' stroke='%2338bdf8' stroke-opacity='0.45'/%3E%3Ccircle cx='11' cy='11' r='6'/%3E%3Cpath d='M20 20l-4.2-4.2'/%3E%3Ccircle cx='11' cy='11' r='2.5'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <!-- Authorization Notice Banner -->
+  <div class="auth-notice" role="note">
+    <div class="container auth-notice-inner">
+      <div class="auth-notice-text">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+          <path d="M12 8v4"/>
+          <path d="M12 16h.01"/>
+        </svg>
+        <span>Only scan domains you own or have explicit permission to assess.</span>
+      </div>
+      <span class="auth-notice-tag">Passive OSINT &amp; TLS/Header Audit</span>
+    </div>
+  </div>
+
+  <!-- Top Header -->
+  <header class="app-header">
+    <div class="container header-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="7"/>
+            <path d="M21 21l-4.35-4.35"/>
+            <circle cx="11" cy="11" r="3"/>
+          </svg>
+        </div>
+        <div class="brand-copy">
+          <span class="brand-name">ReconLens</span>
+          <span class="brand-subtitle">Passive Attack Surface &amp; Risk Intelligence</span>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <span id="health-badge" class="status-pill status-neutral" title="Backend &amp; database status">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="health-text">Connecting...</span>
+        </span>
+        <button id="auth-key-btn" type="button" class="btn btn-ghost btn-sm hidden" title="Configure Access Key">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/>
+          </svg>
+          <span id="auth-key-btn-label">Access Key</span>
+        </button>
+        <button id="history-toggle-btn" type="button" class="btn btn-secondary btn-sm" aria-expanded="true" aria-controls="history-sidebar">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"/>
+            <polyline points="12 6 12 12 16 14"/>
+          </svg>
+          <span>History</span>
+          <span id="history-count-badge" class="count-chip">0</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Search & Scan Trigger Bar -->
+  <section class="command-bar" aria-label="Target domain scan">
+    <div class="container">
+      <form id="recon-form" class="search-form" novalidate>
+        <div class="search-input-wrap">
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"/>
+            <line x1="2" y1="12" x2="22" y2="12"/>
+            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+          </svg>
+          <input
+            id="domain-input"
+            name="domain"
+            type="text"
+            class="domain-input"
+            placeholder="example.com"
+            aria-label="Target domain"
+            autocomplete="off"
+            autocapitalize="none"
+            spellcheck="false"
+            required
+          >
+        </div>
+
+        <label class="toggle-control" title="Bypass the 15-minute scan cache and query upstream sources live">
+          <input id="refresh-checkbox" type="checkbox">
+          <span class="toggle-box" aria-hidden="true"></span>
+          <span class="toggle-label">Force Refresh</span>
+        </label>
+
+        <button id="run-recon-btn" type="submit" class="btn btn-primary">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <polygon points="5 3 19 12 5 21 5 3"/>
+          </svg>
+          <span>Run Recon</span>
+        </button>
+      </form>
+
+      <!-- Live Progress Indicator -->
+      <div id="loading-banner" class="loading-banner hidden" aria-live="polite">
+        <div class="loading-header">
+          <div class="loading-title-group">
+            <span class="spinner" aria-hidden="true"></span>
+            <span id="loading-status" class="loading-status">Running passive collectors...</span>
+          </div>
+          <span id="loading-timer" class="mono loading-timer">0.0s</span>
+        </div>
+        <div class="progress-track" aria-hidden="true">
+          <div class="progress-bar"></div>
+        </div>
+        <div class="loading-phases">
+          <span>DNS / SPF / DMARC</span>
+          <span>CT Logs &amp; Subdomains</span>
+          <span>Shodan InternetDB</span>
+          <span>RDAP</span>
+          <span>Wayback CDX</span>
+          <span>TLS / Headers / Cookies</span>
+          <span>GitHub OSINT</span>
+        </div>
+      </div>
+
+      <!-- Inline Error Banner -->
+      <div id="error-banner" class="error-banner hidden" role="alert">
+        <div class="error-content">
+          <svg class="icon error-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"/>
+            <line x1="12" y1="8" x2="12" y2="12"/>
+            <line x1="12" y1="16" x2="12.01" y2="16"/>
+          </svg>
+          <div class="error-copy">
+            <strong id="error-title" class="error-title">Scan failed</strong>
+            <p id="error-message" class="error-message"></p>
+          </div>
+        </div>
+        <button id="error-dismiss-btn" type="button" class="btn btn-ghost btn-sm" aria-label="Dismiss error">Dismiss</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Main Layout: Report Workspace + Scan History Sidebar -->
+  <div class="container workspace-layout" id="workspace-layout">
+    <main class="main-column" id="main-column">
+      <!-- Empty / Welcome State -->
+      <section id="empty-state" class="empty-state card">
+        <div class="empty-hero">
+          <div class="empty-badge">Passive Recon Pipeline</div>
+          <h1>Inspect External Attack Surface &amp; Security Posture</h1>
+          <p>
+            Enter a root domain above to correlate DNS authentication, Certificate Transparency logs,
+            Shodan InternetDB host exposure, RDAP registration, Wayback history, TLS configuration,
+            and HTTP security headers into a scored risk report.
+          </p>
+          <div class="quick-try">
+            <span class="quick-try-label">Quick example:</span>
+            <button type="button" class="btn btn-secondary btn-sm quick-domain-btn" data-domain="example.com">example.com</button>
+          </div>
+        </div>
+
+        <div class="capability-grid">
+          <article class="capability-card">
+            <h3>DNS &amp; Email Auth</h3>
+            <p>Queries Cloudflare DoH for A, AAAA, MX, NS, TXT, and _dmarc records to assess SPF/DMARC spoofing risk.</p>
+          </article>
+          <article class="capability-card">
+            <h3>Subdomain Discovery</h3>
+            <p>Aggregates passive Certificate Transparency and host search records without brute-forcing.</p>
+          </article>
+          <article class="capability-card">
+            <h3>IP &amp; CVE Exposure</h3>
+            <p>Checks public IPv4 endpoints against Shodan InternetDB for open ports, CPEs, tags, and known CVEs.</p>
+          </article>
+          <article class="capability-card">
+            <h3>TLS &amp; RDAP Lifecycle</h3>
+            <p>Audits live TLS protocol version, SANs, expiry countdown, registrar, and domain lifecycle status.</p>
+          </article>
+          <article class="capability-card">
+            <h3>HTTP Headers &amp; Cookies</h3>
+            <p>Evaluates HSTS, CSP, clickjacking defenses, CORS origin reflection, and cookie security flags.</p>
+          </article>
+          <article class="capability-card">
+            <h3>Diff &amp; Reporting</h3>
+            <p>Tracks changes against prior scans and exports clean JSON, Markdown, or printable PDF reports.</p>
+          </article>
+        </div>
+      </section>
+
+      <!-- Active Scan Report -->
+      <div id="report-container" class="report-container hidden">
+        <!-- Executive Summary Header -->
+        <section class="card exec-summary" aria-label="Executive summary">
+          <div class="exec-top">
+            <div class="exec-target">
+              <div class="exec-domain-row">
+                <h1 id="report-domain" class="exec-domain mono">—</h1>
+                <span id="report-cache-badge" class="badge badge-info">Live Scan</span>
+              </div>
+              <div class="exec-meta">
+                <span>Scanned: <time id="report-scanned-at" class="mono">—</time></span>
+                <span class="meta-sep" aria-hidden="true">•</span>
+                <span>Scan ID: <code id="report-scan-id" class="mono">—</code></span>
+              </div>
+            </div>
+
+            <div class="exec-exports no-print">
+              <a id="export-json-btn" class="btn btn-secondary btn-sm" href="#" download>
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                  <polyline points="7 10 12 15 17 10"/>
+                  <line x1="12" y1="15" x2="12" y2="3"/>
+                </svg>
+                <span>Export JSON</span>
+              </a>
+              <a id="export-md-btn" class="btn btn-secondary btn-sm" href="#" download>
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                  <polyline points="14 2 14 8 20 8"/>
+                  <line x1="16" y1="13" x2="8" y2="13"/>
+                  <line x1="16" y1="17" x2="8" y2="17"/>
+                </svg>
+                <span>Export Markdown</span>
+              </a>
+              <button id="print-report-btn" type="button" class="btn btn-secondary btn-sm">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <polyline points="6 9 6 2 18 2 18 9"/>
+                  <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>
+                  <rect x="6" y="14" width="12" height="8"/>
+                </svg>
+                <span>Print / Save PDF</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="exec-metrics">
+            <!-- Risk Score Gauge + Grade -->
+            <div class="risk-widget">
+              <div class="gauge-wrap" aria-label="Risk Score Gauge">
+                <svg class="risk-gauge" viewBox="0 0 120 120" aria-hidden="true">
+                  <circle class="gauge-bg" cx="60" cy="60" r="50"/>
+                  <circle id="risk-gauge-arc" class="gauge-fill" cx="60" cy="60" r="50" stroke-dasharray="314.16" stroke-dashoffset="314.16"/>
+                </svg>
+                <div class="gauge-center">
+                  <span id="report-risk-score" class="gauge-score mono">0</span>
+                  <span class="gauge-max">/100</span>
+                </div>
+              </div>
+              <div class="risk-grade-meta">
+                <div class="grade-row">
+                  <span class="grade-label">Security Grade</span>
+                  <span id="report-grade-badge" class="grade-badge grade-a">A</span>
+                </div>
+                <p id="report-score-formula" class="score-formula"></p>
+              </div>
+            </div>
+
+            <!-- Severity Count Pills -->
+            <div class="exec-counts-block">
+              <div class="block-label">Finding Severity Distribution</div>
+              <div id="severity-pills-container" class="severity-pills"></div>
+              <div class="block-label tech-block-label">Detected Tech Stack</div>
+              <div id="tech-stack-list" class="badge-list"></div>
+            </div>
+
+            <!-- Collector Telemetry -->
+            <div class="exec-collectors-block">
+              <div class="block-label">Collector Telemetry</div>
+              <div id="collector-statuses" class="collector-grid"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Change Alert Banner (Diff) -->
+        <section id="diff-banner" class="card diff-banner hidden" aria-label="Changes since previous scan">
+          <div class="diff-header">
+            <div class="diff-title-group">
+              <svg class="icon diff-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+                <line x1="12" y1="9" x2="12" y2="13"/>
+                <line x1="12" y1="17" x2="12.01" y2="17"/>
+              </svg>
+              <div>
+                <h2 class="diff-title">Attack Surface &amp; Posture Changes Detected</h2>
+                <p class="diff-subtitle">
+                  Compared against scan <code id="diff-prev-id" class="mono">—</code>
+                  (<time id="diff-prev-time" class="mono">—</time>)
+                </p>
+              </div>
+            </div>
+            <span id="diff-score-delta" class="badge diff-delta-badge">0</span>
+          </div>
+          <div id="diff-details" class="diff-grid"></div>
+        </section>
+
+        <!-- Report Tabs -->
+        <nav class="tabs-bar no-print" role="tablist" aria-label="Report sections">
+          <button
+            id="tab-btn-findings"
+            type="button"
+            class="tab-btn active"
+            role="tab"
+            aria-selected="true"
+            aria-controls="tab-panel-findings"
+            data-tab="findings"
+          >
+            <span>Vulnerability Findings</span>
+            <span id="tab-count-findings" class="count-chip">0</span>
+          </button>
+          <button
+            id="tab-btn-infra"
+            type="button"
+            class="tab-btn"
+            role="tab"
+            aria-selected="false"
+            aria-controls="tab-panel-infra"
+            data-tab="infra"
+          >
+            <span>Infrastructure &amp; Ports</span>
+            <span id="tab-count-infra" class="count-chip">0</span>
+          </button>
+          <button
+            id="tab-btn-surface"
+            type="button"
+            class="tab-btn"
+            role="tab"
+            aria-selected="false"
+            aria-controls="tab-panel-surface"
+            data-tab="surface"
+          >
+            <span>Attack Surface</span>
+            <span id="tab-count-surface" class="count-chip">0</span>
+          </button>
+          <button
+            id="tab-btn-github"
+            type="button"
+            class="tab-btn"
+            role="tab"
+            aria-selected="false"
+            aria-controls="tab-panel-github"
+            data-tab="github"
+          >
+            <span>GitHub OSINT</span>
+            <span id="tab-count-github" class="count-chip">0</span>
+          </button>
+        </nav>
+
+        <!-- TAB 1: Vulnerability Findings -->
+        <section
+          id="tab-panel-findings"
+          class="tab-panel active"
+          role="tabpanel"
+          aria-labelledby="tab-btn-findings"
+        >
+          <h2 class="print-only-heading">1. Vulnerability Findings</h2>
+          <div class="panel-toolbar no-print">
+            <div id="findings-filter-group" class="filter-group" role="group" aria-label="Filter findings by severity">
+              <button type="button" class="filter-btn active" data-severity="All">All</button>
+              <button type="button" class="filter-btn" data-severity="Critical">Critical</button>
+              <button type="button" class="filter-btn" data-severity="High">High</button>
+              <button type="button" class="filter-btn" data-severity="Medium">Medium</button>
+              <button type="button" class="filter-btn" data-severity="Low">Low</button>
+              <button type="button" class="filter-btn" data-severity="Info">Info</button>
+            </div>
+
+            <div class="toolbar-right">
+              <label class="select-wrap">
+                <span class="sr-only">Sort findings</span>
+                <select id="findings-sort" class="select-control">
+                  <option value="severity-desc">Severity: High to Low</option>
+                  <option value="severity-asc">Severity: Low to High</option>
+                  <option value="title-asc">Title: A to Z</option>
+                </select>
+              </label>
+              <button id="toggle-expand-findings-btn" type="button" class="btn btn-ghost btn-sm">Expand All</button>
+            </div>
+          </div>
+
+          <div id="findings-list" class="findings-list"></div>
+        </section>
+
+        <!-- TAB 2: Infrastructure & Ports -->
+        <section
+          id="tab-panel-infra"
+          class="tab-panel hidden"
+          role="tabpanel"
+          aria-labelledby="tab-btn-infra"
+        >
+          <h2 class="print-only-heading">2. Infrastructure &amp; Ports</h2>
+
+          <!-- Email Security & DNS -->
+          <div class="section-block">
+            <div class="section-head">
+              <h3>Email Security &amp; DNS Records</h3>
+              <span id="dns-status-pill" class="badge"></span>
+            </div>
+            <div id="infra-email-security" class="card email-posture-card"></div>
+            <div id="infra-dns-grid" class="dns-grid"></div>
+          </div>
+
+          <!-- Shodan InternetDB IP Intel -->
+          <div class="section-block">
+            <div class="section-head">
+              <h3>IP Intelligence &amp; Exposed Ports (Shodan InternetDB)</h3>
+              <span id="ip-intel-status-pill" class="badge"></span>
+            </div>
+            <div id="infra-ip-intel" class="ip-intel-grid"></div>
+          </div>
+
+          <!-- TLS & RDAP -->
+          <div class="section-block two-col-grid">
+            <article class="card">
+              <div class="section-head">
+                <h3>TLS Certificate</h3>
+                <span id="tls-expiry-badge" class="badge"></span>
+              </div>
+              <div id="infra-tls-card" class="kv-container"></div>
+            </article>
+
+            <article class="card">
+              <div class="section-head">
+                <h3>RDAP Registration</h3>
+                <span id="rdap-status-pill" class="badge"></span>
+              </div>
+              <div id="infra-rdap-card" class="kv-container"></div>
+            </article>
+          </div>
+
+          <!-- HTTP Surface, Security Headers & Cookies -->
+          <div class="section-block">
+            <div class="section-head">
+              <h3>HTTP Surface, Security Headers &amp; Cookie Audit</h3>
+              <span id="surface-status-pill" class="badge"></span>
+            </div>
+            <div id="infra-http-meta" class="card http-meta-card"></div>
+
+            <div class="two-col-grid mt-md">
+              <article class="card table-card">
+                <h4 class="card-subtitle">Security Headers Audit</h4>
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Header</th>
+                        <th>Status</th>
+                        <th>Value</th>
+                      </tr>
+                    </thead>
+                    <tbody id="infra-headers-tbody"></tbody>
+                  </table>
+                </div>
+              </article>
+
+              <article class="card table-card">
+                <h4 class="card-subtitle">Cookie Security Audit</h4>
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Cookie</th>
+                        <th>HttpOnly</th>
+                        <th>Secure</th>
+                        <th>SameSite</th>
+                        <th>Flags</th>
+                      </tr>
+                    </thead>
+                    <tbody id="infra-cookies-tbody"></tbody>
+                  </table>
+                </div>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: Attack Surface -->
+        <section
+          id="tab-panel-surface"
+          class="tab-panel hidden"
+          role="tabpanel"
+          aria-labelledby="tab-btn-surface"
+        >
+          <h2 class="print-only-heading">3. Attack Surface</h2>
+
+          <!-- Subdomains -->
+          <article class="card section-block">
+            <div class="section-head wrap-head">
+              <div class="head-title-group">
+                <h3>Discovered Subdomains</h3>
+                <span id="subdomain-count" class="count-chip">0</span>
+                <span id="subdomain-status-pill" class="badge"></span>
+              </div>
+              <div class="head-actions no-print">
+                <input
+                  id="subdomain-search"
+                  type="search"
+                  class="input-sm"
+                  placeholder="Filter subdomains..."
+                  aria-label="Filter subdomains"
+                >
+                <button id="copy-subdomains-btn" type="button" class="btn btn-secondary btn-sm">
+                  Copy All Subdomains
+                </button>
+              </div>
+            </div>
+            <div id="subdomain-list" class="subdomain-list"></div>
+          </article>
+
+          <!-- Wayback Historical URLs -->
+          <article class="card section-block">
+            <div class="section-head wrap-head">
+              <div class="head-title-group">
+                <h3>Wayback Historical URLs</h3>
+                <span id="wayback-count" class="count-chip">0</span>
+                <span id="wayback-status-pill" class="badge"></span>
+              </div>
+              <div class="head-actions no-print">
+                <input
+                  id="wayback-search"
+                  type="search"
+                  class="input-sm"
+                  placeholder="Filter URL, status, MIME..."
+                  aria-label="Filter Wayback URLs"
+                >
+              </div>
+            </div>
+            <div class="table-wrap wayback-table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Timestamp</th>
+                    <th>Status</th>
+                    <th>MIME Type</th>
+                    <th>Archived URL</th>
+                  </tr>
+                </thead>
+                <tbody id="wayback-tbody"></tbody>
+              </table>
+            </div>
+          </article>
+
+          <!-- Discovery Files -->
+          <div class="section-block two-col-grid">
+            <article class="card">
+              <div class="section-head">
+                <h3>robots.txt</h3>
+                <span id="robots-status" class="badge badge-neutral">—</span>
+              </div>
+              <pre id="robots-preview" class="code-preview">Not fetched</pre>
+            </article>
+
+            <article class="card">
+              <div class="section-head">
+                <h3>/.well-known/security.txt</h3>
+                <span id="security-txt-status" class="badge badge-neutral">—</span>
+              </div>
+              <pre id="security-txt-preview" class="code-preview">Not fetched</pre>
+            </article>
+          </div>
+        </section>
+
+        <!-- TAB 4: GitHub OSINT -->
+        <section
+          id="tab-panel-github"
+          class="tab-panel hidden"
+          role="tabpanel"
+          aria-labelledby="tab-btn-github"
+        >
+          <h2 class="print-only-heading">4. GitHub OSINT &amp; Public Leak Surface</h2>
+
+          <!-- Mode & Status Header -->
+          <article class="card section-block">
+            <div class="section-head wrap-head">
+              <div class="head-title-group">
+                <h3>GitHub OSINT &amp; Public Leak-Surface Intelligence</h3>
+                <span id="github-status-pill" class="badge"></span>
+                <span id="github-mode-pill" class="badge badge-neutral">Zero-Key Basic Mode</span>
+              </div>
+              <span class="badge badge-neutral">Metadata Only • No Raw File Fetching</span>
+            </div>
+            <p id="github-mode-hint" class="muted-note"></p>
+
+            <div id="github-warning-banner" class="github-warning-banner hidden" role="status">
+              <div class="github-warning-head">
+                <span id="github-warning-badge" class="badge badge-warn">Notice</span>
+                <span class="github-warning-title">GitHub Collector Advisories</span>
+              </div>
+              <ul id="github-notes-list" class="github-notes-list"></ul>
+            </div>
+          </article>
+
+          <!-- One-Click GitHub Dork Launcher -->
+          <article class="card section-block">
+            <div class="section-head wrap-head">
+              <div class="head-title-group">
+                <h3>One-Click GitHub Dork Launcher</h3>
+                <span class="badge badge-ok">Zero API Quota</span>
+              </div>
+            </div>
+            <p class="muted-note mb-sm">
+              Opens curated GitHub &amp; Gist search queries in a new tab for manual analyst verification without consuming API rate limits.
+            </p>
+            <div id="github-dork-links" class="dork-launcher-grid"></div>
+          </article>
+
+          <!-- Live Code Dork Hits -->
+          <article class="card section-block">
+            <div class="section-head wrap-head">
+              <div class="head-title-group">
+                <h3>Code Search Dork Hits</h3>
+                <span id="github-code-dorks-count" class="count-chip">0</span>
+              </div>
+            </div>
+            <div id="github-code-dorks" class="dork-cards-grid"></div>
+          </article>
+
+          <!-- Searchable Metadata Tables -->
+          <div class="panel-toolbar no-print">
+            <div class="head-title-group">
+              <h3>Repositories, Issues &amp; Related Profiles</h3>
+            </div>
+            <div class="toolbar-right">
+              <input
+                id="github-search"
+                type="search"
+                class="input-sm"
+                placeholder="Filter repos, issues, orgs..."
+                aria-label="Filter GitHub OSINT results"
+              >
+            </div>
+          </div>
+
+          <!-- Public Repositories -->
+          <article class="card section-block table-card">
+            <div class="section-head">
+              <div class="head-title-group">
+                <h4 class="card-subtitle-inline">Public Repositories</h4>
+                <span id="github-repos-count" class="count-chip">0</span>
+              </div>
+            </div>
+            <div class="table-wrap github-table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Repository</th>
+                    <th>Description</th>
+                    <th>Language</th>
+                    <th>Stars</th>
+                    <th>Updated</th>
+                  </tr>
+                </thead>
+                <tbody id="github-repos-tbody"></tbody>
+              </table>
+            </div>
+          </article>
+
+          <!-- Issues & Pull Requests -->
+          <article class="card section-block table-card">
+            <div class="section-head">
+              <div class="head-title-group">
+                <h4 class="card-subtitle-inline">Public Issues &amp; Pull Requests</h4>
+                <span id="github-issues-count" class="count-chip">0</span>
+              </div>
+            </div>
+            <div class="table-wrap github-table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Type</th>
+                    <th>State</th>
+                    <th>Title</th>
+                    <th>Repository</th>
+                    <th>Updated</th>
+                  </tr>
+                </thead>
+                <tbody id="github-issues-tbody"></tbody>
+              </table>
+            </div>
+          </article>
+
+          <!-- Related Orgs & Users -->
+          <article class="card section-block">
+            <div class="section-head">
+              <div class="head-title-group">
+                <h4 class="card-subtitle-inline">Related GitHub Organizations &amp; Users</h4>
+                <span id="github-orgs-count" class="count-chip">0</span>
+              </div>
+            </div>
+            <div id="github-orgs-list" class="orgs-grid"></div>
+          </article>
+        </section>
+      </div>
+    </main>
+
+    <!-- Scan History Sidebar / Drawer -->
+    <aside id="history-sidebar" class="history-sidebar card no-print" aria-label="Scan history">
+      <div class="history-header">
+        <div>
+          <h2>Scan History</h2>
+          <p class="history-subtitle">Click a scan to load report</p>
+        </div>
+        <div class="history-header-actions">
+          <button id="refresh-history-btn" type="button" class="btn btn-ghost btn-sm" title="Refresh history" aria-label="Refresh history">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <polyline points="23 4 23 10 17 10"/>
+              <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+            </svg>
+          </button>
+          <button id="history-close-btn" type="button" class="btn btn-ghost btn-sm mobile-only" aria-label="Close history drawer">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"/>
+              <line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div id="history-empty" class="history-empty">
+        No saved scans yet. Run a domain scan to populate history.
+      </div>
+      <ul id="history-list" class="history-list"></ul>
+    </aside>
+  </div>
+
+  <div id="drawer-backdrop" class="drawer-backdrop hidden" aria-hidden="true"></div>
+
+  <!-- Optional Access Key Modal -->
+  <div id="auth-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+    <div class="modal-card card">
+      <div class="modal-header">
+        <h2 id="auth-modal-title">Access Key Required</h2>
+        <button id="auth-modal-close" type="button" class="btn btn-ghost btn-sm" aria-label="Close modal">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"/>
+            <line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+      <p class="modal-desc">
+        This ReconLens instance protects active scans and history deletion with an access key.
+        Your key is stored only in this browser tab&apos;s <code>sessionStorage</code> and sent via the <code>X-Recon-Key</code> header.
+      </p>
+      <form id="auth-modal-form" class="modal-form">
+        <label for="auth-key-input" class="input-label">Access Key</label>
+        <div class="password-row">
+          <input
+            id="auth-key-input"
+            type="password"
+            class="domain-input modal-input"
+            placeholder="Enter X-Recon-Key"
+            autocomplete="off"
+          >
+          <button id="auth-key-toggle" type="button" class="btn btn-secondary btn-sm">Show</button>
+        </div>
+        <p id="auth-modal-error" class="modal-error hidden" role="alert"></p>
+        <div class="modal-actions">
+          <button id="auth-key-clear" type="button" class="btn btn-ghost btn-sm">Clear Saved Key</button>
+          <div class="modal-actions-right">
+            <button id="auth-modal-cancel" type="button" class="btn btn-secondary btn-sm">Cancel</button>
+            <button type="submit" class="btn btn-primary btn-sm">Save Key</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

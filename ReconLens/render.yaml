@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: reconlens
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.10
+      - key: RECONLENS_DB_PATH
+        value: data/reconlens.db
+      - key: RECON_ACCESS_KEY
+        sync: false
+      - key: GITHUB_TOKEN
+        sync: false
+      - key: RECON_TRUST_PROXY
+        value: "true"
